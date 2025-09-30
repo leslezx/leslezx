@@ -1,0 +1,353 @@
+-- Script ajustado: só envia mensagens configuradas, click curto envia, hold >=3s configura (sem enviar)
+local Players = game:GetService("Players")
+local StarterGui = game:GetService("StarterGui")
+local TextChatService = game:GetService("TextChatService")
+local PlayersService = Players
+
+local Player = PlayersService.LocalPlayer
+
+-- Notificações
+local function Notify(title, text, duration)
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = title,
+            Text = text,
+            Duration = duration or 3
+        })
+    end)
+end
+
+Notify("Spam Inject Load 🟡", "Wait....", 3)
+task.wait(3)
+Notify("Script by @lgomezx", "Espero Que Aproveite 🧟", 7)
+
+-- GUI base
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "SpamInjectGui"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = Player:WaitForChild("PlayerGui")
+
+local Frame = Instance.new("Frame")
+Frame.Size = UDim2.new(0, 210, 0, 180)
+Frame.Position = UDim2.new(1, -230, 0, 20)
+Frame.BackgroundTransparency = 1
+Frame.Parent = ScreenGui
+
+local function CreateButton(text, position, sizeY)
+    local Btn = Instance.new("TextButton")
+    sizeY = sizeY or 0.24
+    Btn.Size = UDim2.new(1, 0, sizeY, 0)
+    Btn.Position = position + UDim2.new(0, -10, 0, 0)
+    Btn.Text = text
+    Btn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    Btn.BorderSizePixel = 2
+    Btn.BorderColor3 = Color3.fromRGB(255, 255, 255)
+    Btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    Btn.Font = Enum.Font.GothamBlack
+    Btn.TextSize = 16
+    Btn.AutoButtonColor = true
+    Btn.Parent = Frame
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 12)
+    corner.Parent = Btn
+
+    return Btn
+end
+
+-- Botões em japonês
+local Spam1Btn = CreateButton("スパム1", UDim2.new(0, 0, 0, 0))
+local Spam2Btn = CreateButton("スパム2", UDim2.new(0, 0, 0.30, 0))
+local EspBtn   = CreateButton("ESP",    UDim2.new(0, 0, 0.60, 0), 0.18)
+
+-- mensagens configuráveis (começam vazias)
+local spamMsg1 = ""
+local spamMsg2 = ""
+
+-- função para enviar mensagem (TextChatService com fallback)
+local function sendChatMessage(message)
+    if not message or message == "" then return end
+    pcall(function()
+        local chatChannel = TextChatService.TextChannels:FindFirstChild("RBXGeneral")
+        if chatChannel then
+            chatChannel:SendAsync(message)
+            return
+        end
+        -- fallback
+        local replicated = game:GetService("ReplicatedStorage")
+        if replicated:FindFirstChild("DefaultChatSystemChatEvents") and replicated.DefaultChatSystemChatEvents:FindFirstChild("SayMessageRequest") then
+            replicated.DefaultChatSystemChatEvents.SayMessageRequest:FireServer(message, "All")
+        end
+    end)
+end
+
+-- Delay inicial pra aparecer os botões
+Frame.Visible = false
+task.wait(2)
+Frame.Visible = true
+
+-- ===== ESP =====
+local espEnabled = false
+local espObjects = {}
+local darkPurple = Color3.fromRGB(115, 24, 131)
+
+local function removeESPForPlayer(p)
+    if espObjects[p] then
+        for _, obj in pairs(espObjects[p]) do
+            if obj and obj.Destroy then
+                pcall(function() obj:Destroy() end)
+            end
+        end
+        espObjects[p] = nil
+    end
+end
+
+local function createESPForPlayer(p)
+    if p == Player then return end
+    if not p.Character then return end
+    local hrp = p.Character:FindFirstChild("HumanoidRootPart") or p.Character:FindFirstChild("UpperTorso") or p.Character:FindFirstChild("Torso")
+    if not hrp then return end
+
+    removeESPForPlayer(p)
+
+    local highlight = Instance.new("Highlight")
+    highlight.Adornee = p.Character
+    highlight.FillTransparency = 1
+    highlight.OutlineTransparency = 0
+    highlight.OutlineColor = Color3.fromRGB(255, 255, 255) -- hitbox branca
+    highlight.Parent = p.Character
+
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "ESP_Billboard"
+    billboard.Adornee = hrp
+    billboard.Size = UDim2.new(0, 110, 0, 20)
+    billboard.StudsOffset = Vector3.new(0, 2.6, 0)
+    billboard.AlwaysOnTop = true
+    billboard.Parent = p.Character
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.BackgroundTransparency = 1
+    label.TextColor3 = darkPurple -- nome roxo escuro
+    label.Font = Enum.Font.GothamBold
+    label.TextScaled = false
+    label.TextSize = 14 -- nome menor
+    label.Text = (p.DisplayName ~= "" and p.DisplayName) or p.Name
+    label.Parent = billboard
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Thickness = 2
+    stroke.Color = Color3.fromRGB(0, 0, 0)
+    stroke.Parent = label
+
+    espObjects[p] = {highlight, billboard}
+end
+
+local function refreshESP()
+    if not espEnabled then return end
+    for _, p in ipairs(PlayersService:GetPlayers()) do
+        if p ~= Player then
+            createESPForPlayer(p)
+        end
+    end
+end
+
+local playersAddedConn, playersRemovingConn
+local function enableESP()
+    if espEnabled then return end
+    espEnabled = true
+    refreshESP()
+    playersAddedConn = PlayersService.PlayerAdded:Connect(function(p)
+        p.CharacterAdded:Connect(function()
+            if espEnabled then
+                task.wait(0.8)
+                createESPForPlayer(p)
+            end
+        end)
+    end)
+    playersRemovingConn = PlayersService.PlayerRemoving:Connect(function(p)
+        removeESPForPlayer(p)
+    end)
+    for _, p in ipairs(PlayersService:GetPlayers()) do
+        if p.Character then createESPForPlayer(p) end
+        p.CharacterAdded:Connect(function()
+            if espEnabled then
+                task.wait(0.8)
+                createESPForPlayer(p)
+            end
+        end)
+    end
+end
+
+local function disableESP()
+    if not espEnabled then return end
+    espEnabled = false
+    if playersAddedConn then playersAddedConn:Disconnect(); playersAddedConn = nil end
+    if playersRemovingConn then playersRemovingConn:Disconnect(); playersRemovingConn = nil end
+    for p,_ in pairs(espObjects) do
+        removeESPForPlayer(p)
+    end
+end
+
+local function toggleESP()
+    if espEnabled then disableESP() else enableESP() end
+end
+
+-- Clique curto no ESP alterna ESP
+-- (vamos usar lógica de down/up para evitar conflito com hold)
+do
+    local holdStart = 0
+    local buttonsVisible = true
+
+    EspBtn.MouseButton1Down:Connect(function()
+        holdStart = tick()
+    end)
+
+    EspBtn.MouseButton1Up:Connect(function()
+        local held = tick() - holdStart
+        if held >= 3 then
+            -- toggle visibilidade dos botões (eles continuam clicáveis)
+            buttonsVisible = not buttonsVisible
+            local transparency = buttonsVisible and 0 or 1
+            local border = buttonsVisible and 2 or 0
+            for _,btn in pairs({Spam1Btn, Spam2Btn, EspBtn}) do
+                btn.BackgroundTransparency = transparency
+                btn.TextTransparency = transparency
+                btn.BorderSizePixel = border
+            end
+        else
+            toggleESP() -- clique curto -> alterna ESP
+        end
+    end)
+end
+
+-- ===== Modal de input (reutilizável) =====
+local function createInputModal(titleText, defaultText, onSubmit)
+    local overlay = Instance.new("Frame")
+    overlay.Size = UDim2.new(1,0,1,0)
+    overlay.Position = UDim2.new(0,0,0,0)
+    overlay.BackgroundTransparency = 0.5
+    overlay.BackgroundColor3 = Color3.fromRGB(0,0,0)
+    overlay.Parent = ScreenGui
+    overlay.ZIndex = 1000
+
+    local box = Instance.new("Frame")
+    box.Size = UDim2.new(0, 420, 0, 140)
+    box.Position = UDim2.new(0.5, -210, 0.5, -70)
+    box.BackgroundColor3 = Color3.fromRGB(20,20,20)
+    box.BorderSizePixel = 0
+    box.Parent = overlay
+    box.ZIndex = 1001
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -16, 0, 28)
+    title.Position = UDim2.new(0, 8, 0, 8)
+    title.BackgroundTransparency = 1
+    title.Text = titleText
+    title.TextColor3 = Color3.fromRGB(255,255,255)
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 16
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = box
+    title.ZIndex = 1002
+
+    local input = Instance.new("TextBox")
+    input.Size = UDim2.new(1, -16, 0, 54)
+    input.Position = UDim2.new(0, 8, 0, 42)
+    input.PlaceholderText = "Digite a mensagem..."
+    input.Text = defaultText or ""
+    input.ClearTextOnFocus = false
+    input.TextWrapped = true
+    input.TextXAlignment = Enum.TextXAlignment.Left
+    input.BackgroundColor3 = Color3.fromRGB(30,30,30)
+    input.TextColor3 = Color3.fromRGB(255,255,255)
+    input.Font = Enum.Font.Gotham
+    input.TextSize = 16
+    input.Parent = box
+    input.ZIndex = 1002
+
+    local sendBtn = Instance.new("TextButton")
+    sendBtn.Size = UDim2.new(0.45, -8, 0, 32)
+    sendBtn.Position = UDim2.new(0, 8, 1, -40)
+    sendBtn.Text = "Enviar"
+    sendBtn.Font = Enum.Font.GothamBold
+    sendBtn.TextSize = 14
+    sendBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 0)
+    sendBtn.TextColor3 = Color3.fromRGB(255,255,255)
+    sendBtn.Parent = box
+    sendBtn.ZIndex = 1002
+    local sendCorner = Instance.new("UICorner", sendBtn)
+    sendCorner.CornerRadius = UDim.new(0,8)
+
+    local cancelBtn = Instance.new("TextButton")
+    cancelBtn.Size = UDim2.new(0.45, -8, 0, 32)
+    cancelBtn.Position = UDim2.new(0.55, 8, 1, -40)
+    cancelBtn.Text = "Cancelar"
+    cancelBtn.Font = Enum.Font.Gotham
+    cancelBtn.TextSize = 14
+    cancelBtn.BackgroundColor3 = Color3.fromRGB(120, 0, 0)
+    cancelBtn.TextColor3 = Color3.fromRGB(255,255,255)
+    cancelBtn.Parent = box
+    cancelBtn.ZIndex = 1002
+    local cancelCorner = Instance.new("UICorner", cancelBtn)
+    cancelCorner.CornerRadius = UDim.new(0,8)
+
+    local function cleanup()
+        pcall(function() overlay:Destroy() end)
+    end
+
+    sendBtn.MouseButton1Click:Connect(function()
+        local txt = tostring(input.Text or "")
+        cleanup()
+        pcall(function() onSubmit(txt) end)
+    end)
+
+    cancelBtn.MouseButton1Click:Connect(cleanup)
+
+    spawn(function()
+        task.wait(0.05)
+        input:CaptureFocus()
+    end)
+end
+
+-- ===== Hold-to-configure para os dois botões (sem enviar quando segurado) =====
+local function setupHoldConfigure(button, msgRefTable, titleText)
+    -- msgRefTable é { refString } pra simular referência
+    local holdStart = 0
+
+    button.MouseButton1Down:Connect(function()
+        holdStart = tick()
+    end)
+
+    button.MouseButton1Up:Connect(function()
+        local held = tick() - holdStart
+        if held >= 3 then
+            -- abrir modal para configurar a mensagem (não envia)
+            createInputModal(titleText, msgRefTable[1], function(newText)
+                if newText then
+                    msgRefTable[1] = tostring(newText)
+                end
+            end)
+        else
+            -- clique curto: envia apenas se a mensagem configurada não for vazia
+            local msg = msgRefTable[1] or ""
+            if msg ~= "" then
+                sendChatMessage(msg)
+            end
+        end
+    end)
+end
+
+-- usar tabelas como refs para atualizar dinamicamente
+local ref1 = { spamMsg1 }
+local ref2 = { spamMsg2 }
+
+setupHoldConfigure(Spam1Btn, ref1, "Configurar mensagem スパム1")
+setupHoldConfigure(Spam2Btn, ref2, "Configurar mensagem スパム2")
+
+-- cleanup ESP on leave
+Player.AncestryChanged:Connect(function()
+    if not Player:IsDescendantOf(game) then
+        disableESP()
+    end
+end)
